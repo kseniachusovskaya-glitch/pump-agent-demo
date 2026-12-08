@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Демо: ИИ-агент подбора насосов</title>
+<meta name="claude:search" content="Интерактивное демо ИИ-агента для производителя насосного оборудования: вставьте письмо или опросный лист, агент извлекает расход, напор и другие параметры, отмечает недостающие данные, подбирает насосную станцию по каталогу с графиком рабочей точки и собирает черновик коммерческого предложения. Прототип на вымышленных данных.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: деловой, инженерный, спокойный — как хороший технический паспорт.
+   IDEA: страница ведёт себя как опросный лист + паспорт насосной станции, который заполняется сам.
+   PICTURE: рабочий инструмент: письмо слева, справа — разобранные параметры и график H(Q) с рабочей точкой.
+   COLOUR and TYPE: белый, глубокий «водяной» синий #0a4f9e, сигнальный оранжевый для недостающих данных; IBM Plex.
+   LAYOUT: инструмент в первом экране, ниже — черновик КП, письмо клиенту, как устроено, что нужно для пилота. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0c1320);--ink:light-dark(#111a26,#e7edf5);--mut:light-dark(#5b6878,#9aa8b9);
+--line:light-dark(#dbe3ec,#243248);--soft:light-dark(#f2f6fa,#121c2c);--blue:light-dark(#0a4f9e,#5ea8ff);--blue2:light-dark(#d8e8fa,#16304f);
+--warn:light-dark(#c25400,#ffad5c);--warnbg:light-dark(#fff1e4,#3a2412);--bad:light-dark(#b3261e,#ff8a80);--badbg:light-dark(#fde8e6,#3d1715);--ok:light-dark(#1d6b3a,#7fd69c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(28px,4vw,44px);line-height:1.08;margin:0 0 10px;text-wrap:balance;font-weight:700}
+h2{font-size:24px;line-height:1.2;margin:0 0 14px}h3{font-size:17px;margin:0 0 8px}
+.lead{color:var(--mut);max-width:70ch;margin:0}.tag{display:inline-block;font-size:13px;color:var(--mut);border:1px solid var(--line);border-radius:99px;padding:2px 10px;margin-top:12px}
+header.band{background:var(--blue2);padding-bottom:28px}
+.tool{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px;align-items:start}
+.card{border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:18px}
+.ex{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+button{font:inherit;font-size:15px;min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--soft);color:var(--ink);cursor:pointer}
+button:focus-visible,textarea:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+button.on{background:var(--blue);color:#fff;border-color:var(--blue)}button.main{background:var(--blue);color:#fff;border-color:var(--blue);font-weight:600}
+textarea{width:100%;min-height:330px;font:14px/1.5 "IBM Plex Mono",monospace;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--soft);color:var(--ink);resize:vertical}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px}.hint{font-size:13px;color:var(--mut)}
+table{border-collapse:collapse;width:100%;font-size:15px}td,th{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{font-weight:600;color:var(--mut);font-size:13px}
+td.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.st{font-size:12px;border-radius:99px;padding:1px 8px;white-space:nowrap}.st.found{background:var(--blue2);color:var(--blue)}.st.calc{background:var(--blue2);color:var(--blue)}
+.st.def{background:var(--warnbg);color:var(--warn)}.st.miss{background:var(--badbg);color:var(--bad)}
+.flags{margin:14px 0 0;padding:0;list-style:none;display:grid;gap:6px}.flags li{padding:8px 12px;border-radius:8px;font-size:14px}
+.flags .miss{background:var(--badbg);color:var(--bad)}.flags .def{background:var(--warnbg);color:var(--warn)}.flags .calc{background:var(--soft);color:var(--mut)}
+.fig{position:relative;min-height:300px;margin-top:8px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.vars{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:12px}
+.var{border:1px solid var(--line);border-radius:8px;padding:12px;font-size:14px}.var.best{border:2px solid var(--blue)}.var b{font-size:16px}.price{font-size:20px;font-weight:700;white-space:nowrap}
+.empty{padding:28px;text-align:center;color:var(--bad);background:var(--badbg);border-radius:8px}
+.two{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:24px;align-items:start}
+.kp{border:1px solid var(--line);border-radius:6px;padding:28px;background:#fff;color:#111;box-shadow:0 8px 24px rgba(10,40,80,.08);font-size:14px}
+.kp h4{margin:0;color:#0a4f9e;font-size:17px}.kp .t{text-align:center;font-weight:700;font-size:16px;margin:16px 0 2px}.kp .d{text-align:center;color:#c00;font-style:italic;font-size:13px;margin-bottom:12px}
+.kp table{font-size:13px}.kp td,.kp th{border:1px solid #c9d6e6;color:#111}.kp th{background:#e8f0fa;color:#333}
+pre{white-space:pre-wrap;font:14px/1.5 "IBM Plex Mono",monospace;background:var(--soft);padding:14px;border-radius:8px;margin:0}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;counter-reset:s}.steps div{border-top:3px solid var(--blue);padding-top:10px}
+.steps p,.cols p,.cols li{color:var(--mut);font-size:15px}.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+.scroll{overflow-x:auto}.soft{background:var(--soft)}footer{font-size:13px;color:var(--mut)}
+@media(max-width:900px){.tool,.two,.cols{grid-template-columns:minmax(0,1fr)}.steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){table{font-size:13px}.steps{grid-template-columns:minmax(0,1fr)}textarea{min-height:240px}.kp{padding:16px}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<h1>ИИ-агент: от письма клиента до черновика КП на насосную станцию</h1>
+<p class="lead">Вставьте письмо или опросный лист. Агент извлекает параметры, отмечает чего не хватает, подбирает станцию по каталогу и правилам и собирает черновик коммерческого предложения. Инженер проверяет и утверждает.</p>
+<span class="tag">Демо-прототип. Каталог, цены и компании вымышленные</span>
+</div></header>
+
+<section class="band"><div class="wrap tool">
+<div class="card">
+<h3>1. Входящая заявка</h3>
+<div class="ex" id="ex"></div>
+<textarea id="src" aria-label="Текст заявки" spellcheck="false"></textarea>
+<div class="row"><button class="main" id="go">Обработать заявку</button><span class="hint">Текст можно менять: результат пересчитается</span></div>
+</div>
+<div class="card" id="res"></div>
+</div></section>
+
+<section class="band soft"><div class="wrap two">
+<div><h2>3. Черновик КП</h2><div id="kp"></div></div>
+<div><h2>Письмо клиенту с уточнениями</h2><div id="qs"></div></div>
+</div></section>
+
+<section class="band"><div class="wrap">
+<h2>Как устроено</h2>
+<div class="steps">
+<div><h3>Извлечение</h3><p>Языковая модель (или правила) достаёт из свободного текста расход, напор, среду, температуру, схему резервирования, питание, объект. Пересчитывает л/с в м³/ч и бары в метры.</p></div>
+<div><h3>Проверка полноты</h3><p>Обязательные данные без которых подбор невозможен, и данные, принятые по умолчанию. По ним готовится письмо клиенту с вопросами.</p></div>
+<div><h3>Подбор по правилам</h3><p>Подбор делает код, а не модель: фильтры по назначению, схеме, температуре, питанию; рабочая точка на характеристике с запасом по напору 0–35%. Модель не может выдумать насос или цену.</p></div>
+<div><h3>КП по шаблону</h3><p>Черновик в Word по шаблону компании: исходные данные, варианты, комплектация, цены с НДС, условия. Инженер правит и отправляет.</p></div>
+</div>
+</div></section>
+
+<section class="band soft"><div class="wrap cols">
+<div><h2>Модель для работы в РФ</h2><p>Слой модели подключаемый: GigaChat, YandexGPT или открытая модель (Qwen, Llama) на сервере компании, если документы нельзя отправлять наружу. В демо используется извлечение на правилах, чтобы оно работало без ключей и интернета.</p></div>
+<div><h2>Что нужно для пилота</h2><ul>
+<li>Каталог оборудования с характеристиками (таблица или PDF)</li>
+<li>Правила подбора, по которым работают инженеры</li>
+<li>10–20 прошлых заявок вместе с итоговыми КП</li>
+<li>Шаблон КП и актуальный прайс</li></ul></div>
+</div></section>
+<footer class="band"><div class="wrap">Код демо: Python (извлечение, подбор, генерация DOCX/PDF). Эта страница повторяет ту же логику в браузере.</div></footer>
+
+<script>
+{
+const CAT=[{"model": "АСД-П 2/V3", "series": "АСД-П", "purpose": "повышение давления", "pumps_work": 1, "pumps_reserve": 1, "q_max": 5.0, "h0": 60.0, "p_kw": 1.1, "voltage": "220/380", "t_max": 70.0, "control": "ЧРП на каждый насос", "price_rub": 326000, "lead_days": 10}, {"model": "АСД-П 3/V3", "series": "АСД-П", "purpose": "повышение давления", "pumps_work": 2, "pumps_reserve": 1, "q_max": 10.0, "h0": 60.0, "p_kw": 1.1, "voltage": "220/380", "t_max": 70.0, "control": "ЧРП на каждый насос", "price_rub": 414000, "lead_days": 10}, {"model": "АСД-П 4/V3", "series": "АСД-П", "purpose": "повышение давления", "pumps_work": 3, "pumps_reserve": 1, "q_max": 15.0, "h0": 60.0, "p_kw": 1.1, "voltage": "220/380", "t_max": 70.0, "control": "ЧРП на каждый насос", "price_rub": 502000, "lead_days": 20}, {"model": "АСД-П 2/V5", "series": "АСД-П", "purpose": "повышение давления", "pumps_work": 1, "pumps_reserve": 1, "q_max": 8.0, "h0": 75.0, "p_kw": 2.2, "voltage": "220/380", "t_max": 70.0, "control": "ЧРП на каждый насос", "price_rub": 394000, "lead_days": 10}, {"model": "АСД-П 3/V5", "series": "АСД-П", "purpose": "повышение давления", "pumps_work": 2, "pumps_reserve": 1, "q_max": 16.0, "h0": 75.0, "p_kw": 2.2, "voltage": "220/380", "t_max": 70.0, "control": "ЧРП на каждый насос", "price_rub": 516000, "lead_days": 10}, {"model": "АСД-П 4/V5", "series": "АСД-П", "purpose": "повышение давления", "pumps_work": 3, "pumps_reserve": 1, "q_max": 24.0, "h0": 75.0, "p_kw": 2.2, "voltage": "220/380", "t_max": 70.0, "control": "ЧРП на каждый насос", "price_rub": 639000, "lead_days": 20}, {"model": "АСД-П 2/V10", "series": "АСД-П", "purpose": "повышение давления", "pumps_work": 1, "pumps_reserve": 1, "q_max": 15.0, "h0": 90.0, "p_kw": 4.0, "voltage": "380", "t_max": 70.0, "control": "ЧРП на каждый насос", "price_rub": 526000, "lead_days": 10}, {"model": "АСД-П 3/V10", "series": "АСД-П", "purpose": "повышение давления", "pumps_work": 2, "pumps_reserve": 1, "q_max": 30.0, "h0": 90.0, "p_kw": 4.0, "voltage": "380", "t_max": 70.0, "control": "ЧРП на каждый насос", "price_rub": 713000, "lead_days": 10}, {"model": "АСД-П 4/V10", "series": "АСД-П", "purpose": "повышение давления", "pumps_work": 3, "pumps_reserve": 1, "q_max": 45.0, "h0": 90.0, "p_kw": 4.0, "voltage": "380", "t_max": 70.0, "control": "ЧРП на каждый насос", "price_rub": 901000, "lead_days": 20}, {"model": "АСД-ПЖ 2/V10", "series": "АСД-ПЖ", "purpose": "пожаротушение", "pumps_work": 1, "pumps_reserve": 1, "q_max": 15.0, "h0": 90.0, "p_kw": 4.0, "voltage": "380", "t_max": 40.0, "control": "шкаф пожарной автоматики, АВР", "price_rub": 527000, "lead_days": 15}, {"model": "АСД-П 2/V15", "series": "АСД-П", "purpose": "повышение давления", "pumps_work": 1, "pumps_reserve": 1, "q_max": 22.0, "h0": 85.0, "p_kw": 5.5, "voltage": "380", "t_max": 70.0, "control": "ЧРП на каждый насос", "price_rub": 635000, "lead_days": 10}, {"model": "АСД-П 3/V15", "series": "АСД-П", "purpose": "повышение давления", "pumps_work": 2, "pumps_reserve": 1, "q_max": 44.0, "h0": 85.0, "p_kw": 5.5, "voltage": "380", "t_max": 70.0, "control": "ЧРП на каждый насос", "price_rub": 878000, "lead_days": 10}, {"model": "АСД-П 4/V15", "series": "АСД-П", "purpose": "повышение давления", "pumps_work": 3, "pumps_reserve": 1, "q_max": 66.0, "h0": 85.0, "p_kw": 5.5, "voltage": "380", "t_max": 70.0, "control": "ЧРП на каждый насос", "price_rub": 1121000, "lead_days": 20}, {"model": "АСД-ПЖ 2/V15", "series": "АСД-ПЖ", "purpose": "пожаротушение", "pumps_work": 1, "pumps_reserve": 1, "q_max": 22.0, "h0": 85.0, "p_kw": 5.5, "voltage": "380", "t_max": 40.0, "control": "шкаф пожарной автоматики, АВР", "price_rub": 613000, "lead_days": 15}, {"model": "АСД-П 2/V20", "series": "АСД-П", "purpose": "повышение давления", "pumps_work": 1, "pumps_reserve": 1, "q_max": 30.0, "h0": 95.0, "p_kw": 7.5, "voltage": "380", "t_max": 70.0, "control": "ЧРП на каждый насос", "price_rub": 777000, "lead_days": 10}, {"model": "АСД-П 3/V20", "series": "АСД-П", "purpose": "повышение давления", "pumps_work": 2, "pumps_reserve": 1, "q_max": 60.0, "h0": 95.0, "p_kw": 7.5, "voltage": "380", "t_max": 70.0, "control": "ЧРП на каждый насос", "price_rub": 1091000, "lead_days": 10}, {"model": "АСД-П 4/V20", "series": "АСД-П", "purpose": "повышение давления", "pumps_work": 3, "pumps_reserve": 1, "q_max": 90.0, "h0": 95.0, "p_kw": 7.5, "voltage": "380", "t_max": 70.0, "control": "ЧРП на каждый насос", "price_rub": 1404000, "lead_days": 20}, {"model": "АСД-ПЖ 2/V20", "series": "АСД-ПЖ", "purpose": "пожаротушение", "pumps_work": 1, "pumps_reserve": 1, "q_max": 30.0, "h0": 95.0, "p_kw": 7.5, "voltage": "380", "t_max": 40.0, "control": "шкаф пожарной автоматики, АВР", "price_rub": 724000, "lead_days": 15}, {"model": "АСД-П 2/V32", "series": "АСД-П", "purpose": "повышение давления", "pumps_work": 1, "pumps_reserve": 1, "q_max": 45.0, "h0": 80.0, "p_kw": 11.0, "voltage": "380", "t_max": 70.0, "control": "ЧРП на каждый насос", "price_rub": 1008000, "lead_days": 10}, {"model": "АСД-П 3/V32", "series": "АСД-П", "purpose": "повышение давления", "pumps_work": 2, "pumps_reserve": 1, "q_max": 90.0, "h0": 80.0, "p_kw": 11.0, "voltage": "380", "t_max": 70.0, "control": "ЧРП на каждый насос", "price_rub": 1437000, "lead_days": 10}, {"model": "АСД-П 4/V32", "series": "АСД-П", "purpose": "повышение давления", "pumps_work": 3, "pumps_reserve": 1, "q_max": 135.0, "h0": 80.0, "p_kw": 11.0, "voltage": "380", "t_max": 70.0, "control": "ЧРП на каждый насос", "price_rub": 1866000, "lead_days": 20}, {"model": "АСД-ПЖ 2/V32", "series": "АСД-ПЖ", "purpose": "пожаротушение", "pumps_work": 1, "pumps_reserve": 1, "q_max": 45.0, "h0": 80.0, "p_kw": 11.0, "voltage": "380", "t_max": 40.0, "control": "шкаф пожарной автоматики, АВР", "price_rub": 899000, "lead_days": 15}, {"model": "АСД-П 2/V45", "series": "АСД-П", "purpose": "повышение давления", "pumps_work": 1, "pumps_reserve": 1, "q_max": 65.0, "h0": 70.0, "p_kw": 15.0, "voltage": "380", "t_max": 70.0, "control": "ЧРП на каждый насос", "price_rub": 1239000, "lead_days": 10}, {"model": "АСД-П 3/V45", "series": "АСД-П", "purpose": "повышение давления", "pumps_work": 2, "pumps_reserve": 1, "q_max": 130.0, "h0": 70.0, "p_kw": 15.0, "voltage": "380", "t_max": 70.0, "control": "ЧРП на каждый насос", "price_rub": 1783000, "lead_days": 10}, {"model": "АСД-П 4/V45", "series": "АСД-П", "purpose": "повышение давления", "pumps_work": 3, "pumps_reserve": 1, "q_max": 195.0, "h0": 70.0, "p_kw": 15.0, "voltage": "380", "t_max": 70.0, "control": "ЧРП на каждый насос", "price_rub": 2328000, "lead_days": 20}, {"model": "АСД-ПЖ 2/V45", "series": "АСД-ПЖ", "purpose": "пожаротушение", "pumps_work": 1, "pumps_reserve": 1, "q_max": 65.0, "h0": 70.0, "p_kw": 15.0, "voltage": "380", "t_max": 40.0, "control": "шкаф пожарной автоматики, АВР", "price_rub": 1064000, "lead_days": 15}];
+const EX=[{"name": "ЖК, полное письмо", "text": "Тема: Запрос КП — насосная станция ХВС, ЖК «Северный парк»\n\nДобрый день!\n\nПросим подготовить коммерческое предложение на станцию повышения давления\nдля системы хозяйственно-питьевого водоснабжения жилого дома (ЖК «Северный парк», корпус 3).\n\nИсходные данные:\n- расход 18 м3/ч;\n- требуемый напор 45 м;\n- перекачиваемая среда: питьевая вода, температура от +5 до +20 °C;\n- схема: 2 рабочих + 1 резервный насос;\n- электропитание 380 В;\n- доставка: г. Казань.\n\nС уважением,\nИльдар Сафин, инженер ПТО\nООО «СтройИнвест-Демо», тел. +7 (900) 000-00-01\n"}, {"name": "Бизнес-центр, неполное", "text": "Тема: насосы для бизнес-центра\n\nЗдравствуйте. Нужна станция повышения давления для бизнес-центра.\nРасход примерно 6 л/с, давление на вводе 2,5 бар, на выходе нужно 6 бар.\nПришлите цену и сроки поставки.\n\nАнна, отдел снабжения\n"}, {"name": "Опросный лист, пожаротушение", "text": "ОПРОСНЫЙ ЛИСТ на насосную установку\n\nОбъект: Складской комплекс «Логистик-Демо», г. Набережные Челны\nНазначение установки: внутреннее пожаротушение (ВПВ)\nПерекачиваемая жидкость: вода\nТемпература жидкости, °C: 4–25\nТребуемая подача Q, л/с: 10\nТребуемый напор H, м: 50\nПодпор на входе, м: 10\nКоличество насосов: 1 рабочий + 1 резервный\nНапряжение питания, В: 380\nКонтактное лицо: Петров А.В., +7 (900) 000-00-03\n"}, {"name": "Почти без данных", "text": "Добрый день, нужен насос для повышения давления в коттедже, сколько стоит?\n"}];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=(x,d=1)=>Number(x).toLocaleString('ru-RU',{maximumFractionDigits:d});
+const rub=x=>Math.round(x).toLocaleString('ru-RU')+' ₽';
+const NUM='(\\d+(?:[.,]\\d+)?)';const f=s=>parseFloat(s.replace(',','.'));
+const find=(ps,t)=>{for(const p of ps){const m=t.match(new RegExp(p,'iu'));if(m)return m}return null};
+const NB='(?![а-яёa-z])';
+
+function extract(text){
+ const t=text.replace(/³/g,'3').replace(/ /g,' ');const p={},src={},notes=[];
+ let m=find([`(?:расход|подач[а-яё]*|Q)[^\\d\\n]{0,30}?${NUM}\\s*(м3/ч|м3/час|куб[а-яё]*|л/с)`,`${NUM}\\s*(м3/ч|м3/час|л/с)`],t),val,unit;
+ if(m){val=f(m[1]);unit=m[2].toLowerCase()}else{m=find([`(?:расход|подач[а-яё]*)[^\\n]{0,30}?(м3/ч|л/с)\\s*:\\s*${NUM}`],t);if(m){val=f(m[2]);unit=m[1].toLowerCase()}}
+ if(val!==undefined){if(unit.startsWith('л/с')){p.q=Math.round(val*36)/10;src.q='calc';notes.push(`Расход ${fmt(val)} л/с → ${fmt(p.q)} м³/ч`)}else{p.q=val;src.q='found'}}
+ m=find([`(?:напор|H)[^\\d\\n]{0,30}?${NUM}\\s*(?:м${NB}|м\\.|м вод)`,`(?<!под)напор[^\\n:]{0,20},\\s*м\\s*:\\s*${NUM}`],t);
+ if(m){p.h=f(m[1]);src.h='found'}else{const pin=find([`(?:на вводе|на входе|входное)[^\\d\\n]{0,20}?${NUM}\\s*(?:бар|атм|кгс)`],t),pout=find([`(?:на выходе|требуется|нужно)[^\\d\\n]{0,20}?${NUM}\\s*(?:бар|атм|кгс)`],t);
+  if(pout){const o=f(pout[1]),i=pin?f(pin[1]):0;p.h=Math.round((o-i)*102)/10;src.h='calc';notes.push(`Напор из давлений: (${fmt(o)} − ${fmt(i)}) бар × 10,2 = ${fmt(p.h)} м`+(pin?'':' (давление на вводе не указано, принято 0)'))}}
+ m=find([`подпор[^\\d\\n]{0,25}?${NUM}\\s*м`,`подпор[^\\n:]{0,20},\\s*м\\s*:\\s*${NUM}`],t);if(m){p.inlet=f(m[1]);src.inlet='found'}
+ if(/пожар|ВПВ|АУПТ|спринкл/iu.test(t)){p.purpose='пожаротушение';src.purpose='found'}else if(/повышени[а-яё]* давлени|ХВС|ГВС|хоз[а-яё]*[- ]питьев|водоснабжен/iu.test(t)){p.purpose='повышение давления';src.purpose='found'}
+ if(/питьев/iu.test(t)){p.medium='питьевая вода';src.medium='found'}else if(/(?<![а-яё])вод[аы](?![а-яё])/iu.test(t)){p.medium='вода';src.medium='found'}
+ m=find([`температур[а-яё]*[^\\d\\n]{0,30}?(?:от\\s*)?\\+?${NUM}\\s*(?:°?\\s*C|°С|°)?\\s*(?:до|–|-|—)\\s*\\+?${NUM}`,`${NUM}\\s*(?:–|-|—|до)\\s*\\+?${NUM}\\s*°`],t);if(m){p.t=f(m[2]);src.t='found'}
+ m=find([`(\\d)\\s*рабоч[а-яё]*\\s*\\+\\s*(\\d)\\s*резерв`,`(?<!\\d)(\\d)\\s*\\+\\s*(\\d)(?!\\d)(?!\\s*°)`],t);if(m){p.work=+m[1];p.res=+m[2];src.work=src.res='found'}
+ m=t.match(/(?<!\d)(220|380|400)\s*В(?![а-яё])/u)||t.match(/напряжени[а-яё]*[^\n:]*:\s*(220|380|400)/iu);if(m){p.volt=m[1];src.volt='found'}
+ m=find([`Объект:\\s*([^\\n]+)`,`(ЖК\\s*«[^»]+»[^)\\n]*)`],t);if(m){p.object=m[1].trim().replace(/[.,]$/,'')}
+ m=t.match(/(?<![а-яё])г\.\s*([А-ЯЁ][а-яё]+(?:\s[А-ЯЁ][а-яё]+)?)/u);if(m){p.city=m[1];src.city='found'}
+ m=find([`С уважением,?\\s*\\n\\s*([^\\n]+)`,`Контактное лицо:\\s*([^\\n]+)`,`\\n\\s*([А-ЯЁ][а-яё]+,\\s*[^\\n]+)\\s*$`],t);if(m)p.contact=m[1].trim();
+ return {p,src,notes}
+}
+const REQ={q:'Требуемый расход (подача), м³/ч или л/с',h:'Требуемый напор, м (или давления на вводе и на выходе, бар)'};
+const DEF=[['purpose','повышение давления','Назначение: хоз-питьевое водоснабжение или пожаротушение?'],['medium','вода','Перекачиваемая среда (питьевая, техническая вода, иное)?'],['t',20,'Температура перекачиваемой жидкости, °C?'],['work',null,'Схема резервирования: сколько рабочих и резервных насосов?'],['res',1,null],['volt','380','Напряжение питания: 380 В или 220 В?'],['city',null,'Адрес / город доставки?']];
+function complete(r){const p={...r.p},src={...r.src},miss=[],asm=[],qs=[];
+ for(const k in REQ)if(p[k]==null){miss.push(REQ[k]);qs.push(REQ[k]+'?');src[k]='miss'}
+ for(const[k,d,q]of DEF)if(p[k]==null){if(d!=null){p[k]=d;src[k]='def';if(q)asm.push(`${q} Принято: ${d}`)}else src[k]='miss';if(q)qs.push(q)}
+ if(p.inlet&&p.h&&p.purpose==='пожаротушение'){p.hs=Math.round((p.h-p.inlet)*10)/10;asm.push(`Напор станции = напор − подпор = ${fmt(p.h)} − ${fmt(p.inlet)} = ${fmt(p.hs)} м (проверить инженеру)`)}else p.hs=p.h;
+ return{p,src,miss,asm,qs}}
+const head=(r,q)=>r.h0*(1-(q/r.q_max)**2);
+function select(p){if(!p.q||!p.hs)return[];let out=[];
+ for(const r of CAT){if(r.purpose!==p.purpose)continue;if(p.work&&r.pumps_work!==p.work)continue;if(p.res&&r.pumps_reserve!==p.res)continue;
+  if(+p.t>r.t_max)continue;if(!r.voltage.split('/').includes(String(p.volt)))continue;if(p.q>r.q_max*0.9)continue;
+  const hq=head(r,p.q),mg=hq/p.hs;if(mg<1||mg>1.35)continue;out.push({...r,hq,mg,load:p.q/r.q_max,score:Math.abs(mg-1.1)+r.price_rub/1e7})}
+ out.sort((a,b)=>a.score-b.score);
+ if(!p.work){const seen=new Set(),u=out.filter(x=>!seen.has(x.pumps_work)&&seen.add(x.pumps_work));out=[...u,...out.filter(x=>!u.includes(x))]}
+ return out.slice(0,3)}
+
+const LBL={found:'найдено',calc:'пересчитано',def:'по умолчанию',miss:'нет данных'};
+const st=s=>s?`<span class="st ${s}">${LBL[s]}</span>`:'';
+let state=null;
+function run(){const r=extract($('src').value),c=complete(r),v=select(c.p);state={r,c,v};render()}
+function render(){const{r,c,v}=state,p=c.p,s=c.src;
+ const rows=[['Расход Q',p.q!=null?fmt(p.q)+' м³/ч':'—',s.q],['Напор H',p.h!=null?fmt(p.h)+' м':'—',s.h],...(p.inlet?[['Подпор на входе',fmt(p.inlet)+' м',s.inlet]]:[]),['Назначение',p.purpose,s.purpose],['Среда',p.medium,s.medium],['Температура до',fmt(p.t)+' °C',s.t],['Схема',p.work?`${p.work} раб. + ${p.res} рез.`:'—',s.work],['Питание',p.volt+' В',s.volt],['Город',p.city||'—',s.city]];
+ let h=`<h3>2. Параметры и подбор</h3><table><thead><tr><th>Параметр</th><th>Значение</th><th>Статус</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${x[0]}</td><td>${esc(x[1])}</td><td>${st(x[2])}</td></tr>`).join('')}</tbody></table>`;
+ h+=`<ul class="flags">${c.miss.map(x=>`<li class="miss">Не хватает для подбора: ${esc(x)}</li>`).join('')}${c.asm.map(x=>`<li class="def">${esc(x)}</li>`).join('')}${r.notes.map(x=>`<li class="calc">${esc(x)}</li>`).join('')}</ul>`;
+ if(v.length){h+=`<div class="fig" id="fig" role="img" aria-label="Характеристики H(Q) подобранных станций и рабочая точка"><svg id="svg"></svg></div><div class="vars">${v.map((x,i)=>`<div class="var ${i?'':'best'}"><b>${esc(x.model)}</b>${i?'':' <span class="st found">рекомендуется</span>'}<br>${x.pumps_work}+${x.pumps_reserve}, ${fmt(x.p_kw)} кВт/насос<br>${fmt(p.q)} м³/ч × ${fmt(x.hq)} м · запас ${Math.round((x.mg-1)*100)}%<br><span class="price">${rub(x.price_rub)}</span> <span class="hint">с НДС, ${x.lead_days} раб. дн.</span></div>`).join('')}</div>`}
+ else h+=`<p class="empty">Подбор невозможен: агент готовит письмо клиенту с вопросами</p>`;
+ $('res').innerHTML=h;
+ if(v.length){const svg=$('svg');const draw=()=>chart(svg,p,v);new ResizeObserver(draw).observe($('fig'));draw()}
+ $('kp').innerHTML=v.length?kp(p,v):`<p class="hint">КП не формируется, пока нет расхода и напора.</p>`;
+ const q=c.qs.length?['Здравствуйте!','','Спасибо за запрос. Чтобы подобрать оборудование точно, уточните, пожалуйста:',...c.qs.map((x,i)=>`${i+1}. ${x}`),...(v.length?['','Предварительное предложение по имеющимся данным во вложении.']:[])].join('\n'):'';
+ $('qs').innerHTML=q?`<pre id="qtext">${esc(q)}</pre><div class="row"><button id="copy">Скопировать письмо</button><span class="hint" id="cp"></span></div>`:`<p class="hint">Все данные есть, уточнения не нужны.</p>`;
+ if(q)$('copy').onclick=()=>navigator.clipboard.writeText(q).then(()=>$('cp').textContent='Скопировано',()=>$('cp').textContent='Не удалось скопировать')}
+function chart(svg,p,v){const W=svg.clientWidth,H=svg.clientHeight,L=46,R=12,T=14,B=38;const cs=getComputedStyle(document.documentElement);
+ const qmax=Math.max(...v.map(x=>x.q_max))*1.02,hmax=Math.max(...v.map(x=>x.h0))*1.08,X=q=>L+(W-L-R)*q/qmax,Y=h=>T+(H-T-B)*(1-h/hmax);
+ const ink=cs.getPropertyValue('--mut'),line=cs.getPropertyValue('--line'),cols=[cs.getPropertyValue('--blue'),'#7a8da3','#a9b7c8'];
+ let g='';const nt=W<520?3:6;for(let i=0;i<=nt;i++){const q=qmax*i/nt,h=hmax*i/nt;g+=`<line x1="${X(q)}" x2="${X(q)}" y1="${T}" y2="${H-B}" stroke="${line}"/><text x="${X(q)}" y="${H-B+16}" fill="${ink}" font-size="12" text-anchor="middle">${fmt(q,0)}</text><line x1="${L}" x2="${W-R}" y1="${Y(h)}" y2="${Y(h)}" stroke="${line}"/><text x="${L-6}" y="${Y(h)+4}" fill="${ink}" font-size="12" text-anchor="end">${fmt(h,0)}</text>`}
+ g+=`<text x="${W-R}" y="${H-4}" fill="${ink}" font-size="12" text-anchor="end">Q, м³/ч</text><text x="${L}" y="${T-2}" fill="${ink}" font-size="12">H, м</text>`;
+ v.slice().reverse().forEach((x,j)=>{const i=v.length-1-j;let d='';for(let k=0;k<=40;k++){const q=x.q_max*k/40;d+=(k?'L':'M')+X(q).toFixed(1)+','+Y(head(x,q)).toFixed(1)}g+=`<path d="${d}" fill="none" stroke="${cols[i]}" stroke-width="${i?2:3}"/>`});
+ g+=`<line x1="${X(p.q)}" x2="${X(p.q)}" y1="${Y(p.hs)}" y2="${Y(v[0].hq)}" stroke="${cols[0]}" stroke-dasharray="3 3"/><circle cx="${X(p.q)}" cy="${Y(p.hs)}" r="6" fill="${cs.getPropertyValue('--warn')}"/><text x="${X(p.q)-10}" y="${Y(p.hs)+20}" text-anchor="end" fill="${cs.getPropertyValue('--warn')}" font-size="13" font-weight="600">требуется ${fmt(p.q)} × ${fmt(p.hs)} м</text>`;
+ svg.innerHTML=g}
+function kp(p,v){const b=v[0],d=new Date(),ds=d.toLocaleDateString('ru-RU');
+ return `<div class="kp"><h4>ООО «АкваСтанция-Демо»</h4><div style="font-size:11px;color:#666">Вымышленная компания для демонстрации · г. Казань</div>
+ <div class="t">КОММЕРЧЕСКОЕ ПРЕДЛОЖЕНИЕ № ДЕМО-001 от ${ds}</div><div class="d">Черновик, требует проверки инженером</div>
+ ${p.contact?`<p>Кому: ${esc(p.contact)}</p>`:''}${p.object?`<p>Объект: ${esc(p.object)}</p>`:''}
+ <div class="scroll"><table><thead><tr><th>№</th><th>Модель</th><th>Схема</th><th>Рабочая точка</th><th>Срок</th><th>Цена с НДС</th></tr></thead><tbody>${v.map((x,i)=>`<tr><td>${i+1}</td><td>${esc(x.model)}<br><small>${esc(x.control)}</small></td><td>${x.pumps_work}+${x.pumps_reserve}, ${fmt(x.p_kw)} кВт</td><td>${fmt(p.q)} м³/ч × ${fmt(x.hq)} м</td><td style="white-space:nowrap">${x.lead_days} раб. дн.</td><td class="num">${rub(x.price_rub)}</td></tr>`).join('')}</tbody></table></div>
+ <p><b>Рекомендуемый вариант: ${esc(b.model)}.</b> Без НДС ${rub(b.price_rub/1.22)}, НДС 22% ${rub(b.price_rub-b.price_rub/1.22)}.</p>
+ <p style="margin-bottom:0">Комплектация: насосы, коллекторы AISI 304, арматура, датчики давления, мембранный бак, шкаф управления, рама. Доставка: ${esc(p.city||'уточняется')}. Цены действительны 14 дней.</p></div>`}
+
+$('ex').innerHTML=EX.map((e,i)=>`<button data-i="${i}">${esc(e.name)}</button>`).join('');
+const pick=i=>{$('src').value=EX[i].text;[...$('ex').children].forEach((b,j)=>b.classList.toggle('on',i===j));run()};
+$('ex').onclick=e=>{const b=e.target.closest('button');if(b)pick(+b.dataset.i)};
+$('go').onclick=run;let tm;$('src').oninput=()=>{clearTimeout(tm);tm=setTimeout(run,400)};
+pick(0);
+}
+</script>
+</body>
+</html>

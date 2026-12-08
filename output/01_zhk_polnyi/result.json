@@ -1,0 +1,42 @@
+{
+  "params": {
+    "source": "rules",
+    "notes": [],
+    "q_m3h": 18.0,
+    "h_m": 45.0,
+    "purpose": "повышение давления",
+    "medium": "питьевая вода",
+    "t_max": 20.0,
+    "pumps_work": 2,
+    "pumps_reserve": 1,
+    "voltage": "380",
+    "object": "ЖК «Северный парк»",
+    "city": "Казань",
+    "contact": "Ильдар Сафин, инженер ПТО",
+    "h_station_m": 45.0
+  },
+  "missing": [],
+  "assumed": [],
+  "questions": [],
+  "variants": [
+    {
+      "model": "АСД-П 3/V10",
+      "series": "АСД-П",
+      "purpose": "повышение давления",
+      "pumps_work": 2,
+      "pumps_reserve": 1,
+      "q_max": 30.0,
+      "h0": 90.0,
+      "p_kw": 4.0,
+      "voltage": "380",
+      "t_max": 70.0,
+      "control": "ЧРП на каждый насос",
+      "price_rub": 713000,
+      "lead_days": 10,
+      "h_at_q": 57.6,
+      "margin_pct": 28,
+      "load_pct": 60,
+      "score": 0.25129999999999997
+    }
+  ]
+}
